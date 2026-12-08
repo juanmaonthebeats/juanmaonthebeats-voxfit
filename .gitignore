@@ -1,0 +1,62 @@
+# Build directories
+build/
+cmake-build-*/
+out/
+
+# JUCE dependencies (lo descarga FetchContent en cada build)
+_deps/
+
+# Compilados
+*.o
+*.obj
+*.exe
+*.dll
+*.dylib
+*.so
+*.vst3
+*.component
+*.app
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.sln
+
+# macOS
+.DS_Store
+._*
+.Spotlight-V100
+.Trashes
+
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# Linux
+*~
+.fuse_hidden*
+
+# CMake
+CMakeCache.txt
+CMakeFiles/
+CMakeScripts/
+Testing/
+Makefile
+cmake_install.cmake
+install_manifest.txt
+compile_commands.json
+CTestTestfile.cmake
+_deps
+
+# Logs
+*.log
+
+# Secrets (por si acaso)
+.env
+.env.local
+secrets.json
