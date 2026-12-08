@@ -222,11 +222,12 @@ void AttenDbDisplay::timerCallback()
 
 void AttenDbDisplay::paint (juce::Graphics& g)
 {
-    const auto bounds = getLocalBounds().toFloat();
+    auto bounds = getLocalBounds().toFloat();
 
     g.setColour (JMBColors::textMuted);
     g.setFont (juce::Font (juce::FontOptions (10.0f).withStyle ("Bold")));
-    g.drawText ("ATTN", bounds.removeFromTop (12), juce::Justification::centred, false);
+    const auto topArea = bounds.removeFromTop (14.0f);
+    g.drawText ("ATTN", topArea, juce::Justification::centred, false);
 
     g.setColour (displayedDb < -0.1f ? JMBColors::gold : JMBColors::textMuted);
     g.setFont (juce::Font (juce::FontOptions (16.0f).withStyle ("Bold")));
