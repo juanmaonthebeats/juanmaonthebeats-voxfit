@@ -4,7 +4,6 @@
 #include "PluginProcessor.h"
 
 //==============================================================================
-/** Colores del branding JMB — compartidos entre LookAndFeel y componentes. */
 namespace JMBColors
 {
     const juce::Colour bg          { 0xFF0A0A0A };
@@ -19,10 +18,11 @@ namespace JMBColors
     const juce::Colour meterLow    { 0xFF4CAF50 };
     const juce::Colour meterMid    { 0xFFFFC107 };
     const juce::Colour meterHigh   { 0xFFF44336 };
+    const juce::Colour scOk        { 0xFF4CAF50 };
+    const juce::Colour scOff       { 0xFF3A2A2A };
 }
 
 //==============================================================================
-/** Look & Feel custom con estetica JMB (negro + dorado, moderno). */
 class JMBLookAndFeel : public juce::LookAndFeel_V4
 {
 public:
@@ -37,7 +37,6 @@ public:
 };
 
 //==============================================================================
-/** Pill button custom para el selector de genero. */
 class GenrePillButton : public juce::Button
 {
 public:
@@ -49,7 +48,7 @@ private:
 };
 
 //==============================================================================
-/** Medidor horizontal de collision voz-vs-beat con gradient verde-amarillo-rojo. */
+/** Barra horizontal de collision. */
 class CollisionMeter : public juce::Component, private juce::Timer
 {
 public:
@@ -66,7 +65,25 @@ private:
 };
 
 //==============================================================================
-/** Banner para avisar que falta conectar el sidechain. */
+/** Barra vertical pequeña para mostrar el nivel del sidechain. */
+class SidechainLevelMeter : public juce::Component, private juce::Timer
+{
+public:
+    explicit SidechainLevelMeter (JMBVoxFitAudioProcessor& p);
+    ~SidechainLevelMeter() override;
+
+    void paint (juce::Graphics&) override;
+
+private:
+    void timerCallback() override;
+
+    JMBVoxFitAudioProcessor& processor;
+    float displayedValue = 0.0f;
+    bool busOk = false;
+};
+
+//==============================================================================
+/** Banner de ayuda cuando el SC no esta recibiendo señal. */
 class SidechainWarning : public juce::Component, private juce::Timer
 {
 public:
@@ -84,7 +101,6 @@ private:
 };
 
 //==============================================================================
-/** Editor principal del plugin. */
 class JMBVoxFitAudioProcessorEditor : public juce::AudioProcessorEditor,
                                       private juce::AudioProcessorValueTreeState::Listener
 {
@@ -119,9 +135,13 @@ private:
     juce::Label fitLabel;
     juce::Label fitValueLabel;
 
-    // Medidor de collision
+    // Medidor de colision
     juce::Label collisionLabel;
     CollisionMeter collisionMeter;
+
+    // Nivel sidechain
+    juce::Label scLevelLabel;
+    SidechainLevelMeter scLevelMeter;
 
     // Sidechain warning
     SidechainWarning sidechainWarning;
