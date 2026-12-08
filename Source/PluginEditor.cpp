@@ -2,7 +2,6 @@
 
 namespace
 {
-    // Helper para strings con tildes/enies (obligatorio segun el manual de JMB)
     inline juce::String u8 (const char* text)
     {
         return juce::String (juce::CharPointer_UTF8 (text));
@@ -35,14 +34,12 @@ void JMBLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int widt
     const float lineW = juce::jmax (4.0f, radius * 0.08f);
     const float arcRadius = radius - lineW * 0.5f;
 
-    // Track de fondo (arco gris)
     juce::Path trackArc;
     trackArc.addCentredArc (centre.x, centre.y, arcRadius, arcRadius,
                             0.0f, rotaryStartAngle, rotaryEndAngle, true);
     g.setColour (JMBColors::border);
     g.strokePath (trackArc, juce::PathStrokeType (lineW, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
-    // Arco dorado del valor actual
     const float toAngle = rotaryStartAngle + sliderPos * (rotaryEndAngle - rotaryStartAngle);
     juce::Path valueArc;
     valueArc.addCentredArc (centre.x, centre.y, arcRadius, arcRadius,
@@ -53,7 +50,6 @@ void JMBLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int widt
     g.setGradientFill (grad);
     g.strokePath (valueArc, juce::PathStrokeType (lineW, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
-    // Indicador (linea dorada que apunta al valor)
     juce::Path pointer;
     const float pointerLength = radius * 0.55f;
     const float pointerThickness = 3.0f;
@@ -63,7 +59,6 @@ void JMBLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int widt
     g.setColour (JMBColors::gold);
     g.fillPath (pointer);
 
-    // Circulo central oscuro
     const float innerRadius = radius * 0.65f;
     g.setColour (JMBColors::bgSurface);
     g.fillEllipse (centre.x - innerRadius, centre.y - innerRadius, innerRadius * 2.0f, innerRadius * 2.0f);
@@ -98,7 +93,6 @@ void GenrePillButton::paintButton (juce::Graphics& g, bool shouldDrawHighlighted
     const bool active = getToggleState();
     const float radius = bounds.getHeight() * 0.5f;
 
-    // Fondo
     if (active)
     {
         juce::ColourGradient grad (JMBColors::gold, bounds.getX(), bounds.getY(),
@@ -115,11 +109,9 @@ void GenrePillButton::paintButton (juce::Graphics& g, bool shouldDrawHighlighted
     }
     g.fillRoundedRectangle (bounds, radius);
 
-    // Borde
     g.setColour (active ? JMBColors::gold : JMBColors::border);
     g.drawRoundedRectangle (bounds, radius, active ? 1.5f : 1.0f);
 
-    // Texto
     g.setColour (active ? JMBColors::bg : JMBColors::text);
     g.setFont (juce::Font (juce::FontOptions (13.0f).withStyle ("Bold")));
     g.drawText (labelText, bounds, juce::Justification::centred, false);
@@ -138,7 +130,6 @@ CollisionMeter::~CollisionMeter() { stopTimer(); }
 void CollisionMeter::timerCallback()
 {
     const float raw = processor.collisionAmount.load();
-    // Smooth attack/release
     const float smoothing = (raw > displayedValue) ? 0.5f : 0.1f;
     displayedValue = displayedValue + (raw - displayedValue) * smoothing;
     repaint();
@@ -149,13 +140,11 @@ void CollisionMeter::paint (juce::Graphics& g)
     const auto bounds = getLocalBounds().toFloat();
     const float radius = bounds.getHeight() * 0.5f;
 
-    // Track
     g.setColour (JMBColors::bgSurface);
     g.fillRoundedRectangle (bounds, radius);
     g.setColour (JMBColors::border);
     g.drawRoundedRectangle (bounds, radius, 1.0f);
 
-    // Barra activa con gradient verde-amarillo-rojo
     if (displayedValue > 0.001f)
     {
         const float fillWidth = bounds.getWidth() * juce::jlimit (0.0f, 1.0f, displayedValue);
@@ -166,6 +155,53 @@ void CollisionMeter::paint (juce::Graphics& g)
         gradient.addColour (0.55, JMBColors::meterMid);
         g.setGradientFill (gradient);
         g.fillRoundedRectangle (fillBounds, juce::jmax (0.0f, radius - 2.0f));
+    }
+}
+
+//==============================================================================
+// SidechainLevelMeter
+//==============================================================================
+SidechainLevelMeter::SidechainLevelMeter (JMBVoxFitAudioProcessor& p) : processor (p)
+{
+    startTimerHz (30);
+}
+
+SidechainLevelMeter::~SidechainLevelMeter() { stopTimer(); }
+
+void SidechainLevelMeter::timerCallback()
+{
+    const float raw = processor.sidechainLevel.load();
+    const float smoothing = (raw > displayedValue) ? 0.6f : 0.15f;
+    displayedValue = displayedValue + (raw - displayedValue) * smoothing;
+    busOk = processor.sidechainBusOk.load();
+    repaint();
+}
+
+void SidechainLevelMeter::paint (juce::Graphics& g)
+{
+    const auto bounds = getLocalBounds().toFloat();
+    const float radius = 4.0f;
+
+    // Fondo
+    g.setColour (busOk ? JMBColors::bgSurface : JMBColors::scOff);
+    g.fillRoundedRectangle (bounds, radius);
+    g.setColour (busOk ? JMBColors::border : JMBColors::meterHigh.withAlpha (0.4f));
+    g.drawRoundedRectangle (bounds, radius, 1.0f);
+
+    // Barra vertical (abajo hacia arriba)
+    if (busOk && displayedValue > 0.001f)
+    {
+        const float fillHeight = bounds.getHeight() * juce::jlimit (0.0f, 1.0f, displayedValue);
+        auto fillBounds = juce::Rectangle<float> (bounds.getX() + 2.0f,
+                                                   bounds.getBottom() - fillHeight,
+                                                   bounds.getWidth() - 4.0f,
+                                                   fillHeight - 2.0f);
+
+        juce::ColourGradient gradient (JMBColors::meterHigh, 0.0f, bounds.getY(),
+                                       JMBColors::meterLow, 0.0f, bounds.getBottom(), false);
+        gradient.addColour (0.5, JMBColors::meterMid);
+        g.setGradientFill (gradient);
+        g.fillRoundedRectangle (fillBounds, 2.0f);
     }
 }
 
@@ -181,7 +217,9 @@ SidechainWarning::~SidechainWarning() { stopTimer(); }
 
 void SidechainWarning::timerCallback()
 {
-    const bool nowVisible = ! processor.sidechainConnected.load();
+    // Mostrar warning si no esta llegando señal al sidechain
+    const bool nowVisible = processor.sidechainLevel.load() < 0.005f
+                         && processor.collisionAmount.load() < 0.001f;
     if (nowVisible != visible)
     {
         visible = nowVisible;
@@ -201,13 +239,13 @@ void SidechainWarning::paint (juce::Graphics& g)
     g.drawRoundedRectangle (bounds, 6.0f, 1.0f);
 
     g.setColour (JMBColors::gold);
-    g.setFont (juce::Font (juce::FontOptions (12.0f).withStyle ("Bold")));
-    g.drawText (u8 ("⚠  Conectá el beat al sidechain para activar el procesamiento"),
+    g.setFont (juce::Font (juce::FontOptions (11.0f).withStyle ("Bold")));
+    g.drawText (u8 ("⚠  No llega señal al sidechain. Enrutá el beat (ver medidor SC a la derecha)"),
                 bounds, juce::Justification::centred, true);
 }
 
 //==============================================================================
-// JMBVoxFitAudioProcessorEditor
+// Editor
 //==============================================================================
 JMBVoxFitAudioProcessorEditor::JMBVoxFitAudioProcessorEditor (JMBVoxFitAudioProcessor& p)
     : AudioProcessorEditor (&p),
@@ -217,12 +255,12 @@ JMBVoxFitAudioProcessorEditor::JMBVoxFitAudioProcessorEditor (JMBVoxFitAudioProc
       hipHopBtn ("HIP-HOP"),
       offBtn ("OFF"),
       collisionMeter (p),
+      scLevelMeter (p),
       sidechainWarning (p)
 {
     setLookAndFeel (&lookAndFeel);
-    setSize (560, 460);
+    setSize (580, 480);
 
-    // Header
     titleLabel.setText ("JMB VoxFit", juce::dontSendNotification);
     titleLabel.setFont (juce::Font (juce::FontOptions (28.0f).withStyle ("Bold")));
     titleLabel.setColour (juce::Label::textColourId, JMBColors::gold);
@@ -233,13 +271,12 @@ JMBVoxFitAudioProcessorEditor::JMBVoxFitAudioProcessorEditor (JMBVoxFitAudioProc
     subtitleLabel.setColour (juce::Label::textColourId, JMBColors::textMuted);
     addAndMakeVisible (subtitleLabel);
 
-    versionLabel.setText ("v0.1.0", juce::dontSendNotification);
+    versionLabel.setText ("v0.2.0", juce::dontSendNotification);
     versionLabel.setFont (juce::Font (juce::FontOptions (11.0f).withStyle ("Bold")));
     versionLabel.setColour (juce::Label::textColourId, JMBColors::textMuted);
     versionLabel.setJustificationType (juce::Justification::centredRight);
     addAndMakeVisible (versionLabel);
 
-    // Genero
     genreTitleLabel.setText (u8 ("GÉNERO DEL BEAT"), juce::dontSendNotification);
     genreTitleLabel.setFont (juce::Font (juce::FontOptions (11.0f).withStyle ("Bold")));
     genreTitleLabel.setColour (juce::Label::textColourId, JMBColors::textMuted);
@@ -258,7 +295,6 @@ JMBVoxFitAudioProcessorEditor::JMBVoxFitAudioProcessorEditor (JMBVoxFitAudioProc
     hipHopBtn.onClick = [this] { setGenreFromButton (2); };
     offBtn   .onClick = [this] { setGenreFromButton (3); };
 
-    // Knob macro
     fitKnob.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
     fitKnob.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     fitKnob.setRotaryParameters (juce::MathConstants<float>::pi * 1.2f,
@@ -288,33 +324,34 @@ JMBVoxFitAudioProcessorEditor::JMBVoxFitAudioProcessorEditor (JMBVoxFitAudioProc
     fitValueLabel.setText (juce::String (static_cast<int> (fitKnob.getValue())) + "%",
                            juce::dontSendNotification);
 
-    // Medidor de collision
     collisionLabel.setText (u8 ("COLISIÓN (voz vs beat)"), juce::dontSendNotification);
     collisionLabel.setFont (juce::Font (juce::FontOptions (11.0f).withStyle ("Bold")));
     collisionLabel.setColour (juce::Label::textColourId, JMBColors::textMuted);
     addAndMakeVisible (collisionLabel);
     addAndMakeVisible (collisionMeter);
 
-    // Sidechain warning
+    scLevelLabel.setText ("SC", juce::dontSendNotification);
+    scLevelLabel.setFont (juce::Font (juce::FontOptions (10.0f).withStyle ("Bold")));
+    scLevelLabel.setColour (juce::Label::textColourId, JMBColors::textMuted);
+    scLevelLabel.setJustificationType (juce::Justification::centred);
+    addAndMakeVisible (scLevelLabel);
+    addAndMakeVisible (scLevelMeter);
+
     addAndMakeVisible (sidechainWarning);
 
-    // Bypass
     bypassBtn.setClickingTogglesState (true);
     addAndMakeVisible (bypassBtn);
     bypassAttach = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
         processor.apvts, "bypass", bypassBtn);
 
-    // Footer
     footerLabel.setText (u8 ("juanmaonthebeats.com.ar  ·  JMB Audio Labs"), juce::dontSendNotification);
     footerLabel.setFont (juce::Font (juce::FontOptions (11.0f)));
     footerLabel.setColour (juce::Label::textColourId, JMBColors::textMuted);
     footerLabel.setJustificationType (juce::Justification::centredRight);
     addAndMakeVisible (footerLabel);
 
-    // Suscribirse a cambios del parametro genre para actualizar visualmente los botones
     processor.apvts.addParameterListener ("genre", this);
 
-    // Estado inicial de los botones
     const int currentGenre = static_cast<int> (processor.apvts.getRawParameterValue ("genre")->load());
     updateGenreButtons (currentGenre);
 }
@@ -342,7 +379,7 @@ void JMBVoxFitAudioProcessorEditor::setGenreFromButton (int idx)
 {
     if (auto* param = processor.apvts.getParameter ("genre"))
     {
-        const float normalized = static_cast<float> (idx) / 3.0f; // 4 opciones -> idx/3
+        const float normalized = static_cast<float> (idx) / 3.0f;
         param->beginChangeGesture();
         param->setValueNotifyingHost (normalized);
         param->endChangeGesture();
@@ -361,29 +398,21 @@ void JMBVoxFitAudioProcessorEditor::updateGenreButtons (int selectedIdx)
 //==============================================================================
 void JMBVoxFitAudioProcessorEditor::paint (juce::Graphics& g)
 {
-    // Fondo con gradient sutil (vertical)
     juce::ColourGradient bgGrad (JMBColors::bg, 0.0f, 0.0f,
                                  JMBColors::bgLight, 0.0f, (float) getHeight(), false);
     g.setGradientFill (bgGrad);
     g.fillAll();
 
-    const auto bounds = getLocalBounds();
-
-    // Linea sutil debajo del header
     g.setColour (JMBColors::border);
     g.drawHorizontalLine (72, 20.0f, (float) getWidth() - 20.0f);
-
-    // Linea sutil arriba del footer
     g.drawHorizontalLine (getHeight() - 48, 20.0f, (float) getWidth() - 20.0f);
-
-    juce::ignoreUnused (bounds);
 }
 
 void JMBVoxFitAudioProcessorEditor::resized()
 {
     auto bounds = getLocalBounds().reduced (20, 16);
 
-    // ---------- Header ----------
+    // Header
     auto header = bounds.removeFromTop (56);
     {
         auto right = header.removeFromRight (80);
@@ -392,9 +421,9 @@ void JMBVoxFitAudioProcessorEditor::resized()
     titleLabel.setBounds (header.removeFromTop (34));
     subtitleLabel.setBounds (header);
 
-    bounds.removeFromTop (12); // espacio bajo divisor
+    bounds.removeFromTop (12);
 
-    // ---------- Genero ----------
+    // Genero
     genreTitleLabel.setBounds (bounds.removeFromTop (16));
     bounds.removeFromTop (6);
 
@@ -412,12 +441,20 @@ void JMBVoxFitAudioProcessorEditor::resized()
 
     bounds.removeFromTop (18);
 
-    // ---------- Sidechain warning (si aplica) ----------
+    // Sidechain warning
     sidechainWarning.setBounds (bounds.removeFromTop (28));
     bounds.removeFromTop (6);
 
-    // ---------- Knob macro ----------
+    // Zona del knob + SC meter a la derecha
     auto knobArea = bounds.removeFromTop (170);
+
+    // SC meter + label (a la derecha)
+    auto scArea = knobArea.removeFromRight (50);
+    scLevelLabel.setBounds (scArea.removeFromTop (14));
+    scArea.removeFromTop (4);
+    scArea.removeFromBottom (18);
+    scLevelMeter.setBounds (scArea.reduced (10, 0));
+
     const int knobSize = 150;
     auto knobBounds = juce::Rectangle<int> (0, 0, knobSize, knobSize)
                         .withCentre ({ knobArea.getCentreX(), knobArea.getCentreY() - 10 });
@@ -427,12 +464,12 @@ void JMBVoxFitAudioProcessorEditor::resized()
 
     bounds.removeFromTop (12);
 
-    // ---------- Medidor de collision ----------
+    // Collision meter (horizontal abajo)
     collisionLabel.setBounds (bounds.removeFromTop (16));
     bounds.removeFromTop (4);
     collisionMeter.setBounds (bounds.removeFromTop (16));
 
-    // ---------- Footer ----------
+    // Footer
     auto footer = getLocalBounds().removeFromBottom (36).reduced (20, 8);
     bypassBtn.setBounds (footer.removeFromLeft (100));
     footerLabel.setBounds (footer);
