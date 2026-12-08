@@ -6,7 +6,7 @@
 //==============================================================================
 /**
     JMB VoxFit — Beat-aware vocal shaper
-    v0.1.0
+    v0.2.0
 */
 class JMBVoxFitAudioProcessor : public juce::AudioProcessor
 {
@@ -51,11 +51,10 @@ public:
     juce::AudioProcessorValueTreeState apvts;
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
-    // Visual feedback para el editor (medidor de colision voz-vs-beat)
-    std::atomic<float> collisionAmount { 0.0f };
-
-    // Para saber si el sidechain esta conectado (mostrar warning en UI)
-    std::atomic<bool> sidechainConnected { false };
+    // Visual feedback para el editor
+    std::atomic<float> collisionAmount { 0.0f };    // 0..1, intensidad de procesamiento
+    std::atomic<float> sidechainLevel  { 0.0f };    // 0..1, RMS normalizado del SC
+    std::atomic<bool>  sidechainBusOk  { false };   // si el host activo el bus SC
 
 private:
     //==============================================================================
