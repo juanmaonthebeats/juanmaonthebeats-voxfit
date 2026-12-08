@@ -1,0 +1,97 @@
+name: Build JMB VoxFit
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+env:
+  BUILD_TYPE: Release
+  PLUGIN_NAME: "JMB VoxFit"
+
+jobs:
+  # ============================================================
+  # WINDOWS x64
+  # ============================================================
+  build-windows:
+    name: Windows x64
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure CMake
+        shell: pwsh
+        run: cmake -B build -G "Visual Studio 17 2022" -A x64
+
+      - name: Build
+        shell: pwsh
+        run: cmake --build build --config ${{ env.BUILD_TYPE }} --parallel
+
+      - name: Locate VST3
+        id: locate_vst3
+        shell: pwsh
+        run: |
+          $vst3Path = Get-ChildItem -Path "build" -Recurse -Filter "*.vst3" | Where-Object { $_.PSIsContainer } | Select-Object -First 1
+          if ($null -eq $vst3Path) {
+            Write-Error "No se encontro el bundle .vst3 tras el build"
+            exit 1
+          }
+          Write-Host "VST3 encontrado en: $($vst3Path.FullName)"
+          "vst3_path=$($vst3Path.FullName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Compress VST3
+        shell: pwsh
+        run: |
+          $src = "${{ steps.locate_vst3.outputs.vst3_path }}"
+          Compress-Archive -Path $src -DestinationPath "JMB-VoxFit-Windows.zip" -Force
+
+      - name: Upload Windows Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: JMB-VoxFit-Windows
+          path: JMB-VoxFit-Windows.zip
+          if-no-files-found: error
+
+  # ============================================================
+  # macOS Universal (Intel + Apple Silicon)
+  # ============================================================
+  build-macos:
+    name: macOS Universal
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure CMake (Universal Binary)
+        run: cmake -B build -G Xcode -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" -DCMAKE_OSX_DEPLOYMENT_TARGET=10.13
+
+      - name: Build
+        run: cmake --build build --config ${{ env.BUILD_TYPE }} --parallel
+
+      - name: Locate VST3
+        id: locate_vst3
+        run: |
+          VST3_PATH=$(find build -type d -name "*.vst3" | head -n 1)
+          if [ -z "$VST3_PATH" ]; then
+            echo "No se encontro el bundle .vst3 tras el build"
+            exit 1
+          fi
+          echo "VST3 encontrado en: $VST3_PATH"
+          echo "vst3_path=$VST3_PATH" >> "$GITHUB_OUTPUT"
+
+      - name: Codesign (ad-hoc)
+        run: codesign --force --deep --sign - "${{ steps.locate_vst3.outputs.vst3_path }}"
+
+      - name: Compress VST3 (preserva metadata de macOS)
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent "${{ steps.locate_vst3.outputs.vst3_path }}" "JMB-VoxFit-macOS.zip"
+
+      - name: Upload macOS Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: JMB-VoxFit-macOS
+          path: JMB-VoxFit-macOS.zip
+          if-no-files-found: error
