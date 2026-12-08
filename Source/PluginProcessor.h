@@ -6,7 +6,7 @@
 //==============================================================================
 /**
     JMB VoxFit — Beat-aware vocal shaper
-    v0.2.0
+    v0.3.0
 */
 class JMBVoxFitAudioProcessor : public juce::AudioProcessor
 {
@@ -52,26 +52,24 @@ public:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
     // Visual feedback para el editor
-    std::atomic<float> collisionAmount { 0.0f };    // 0..1, intensidad de procesamiento
-    std::atomic<float> sidechainLevel  { 0.0f };    // 0..1, RMS normalizado del SC
-    std::atomic<bool>  sidechainBusOk  { false };   // si el host activo el bus SC
+    std::atomic<float> collisionAmount { 0.0f };    // 0..1 para el meter
+    std::atomic<float> sidechainLevel  { 0.0f };    // 0..1 nivel SC normalizado
+    std::atomic<float> currentAttenDb  { 0.0f };    // dB atenuacion total aplicada (debug display)
+    std::atomic<bool>  sidechainBusOk  { false };
 
 private:
     //==============================================================================
     using Filter = juce::dsp::IIR::Filter<float>;
     using Coefficients = juce::dsp::IIR::Coefficients<float>;
 
-    // Peaking filters que aplican la atenuacion dinamica a la voz (main)
     juce::dsp::ProcessorDuplicator<Filter, Coefficients> voiceLow, voiceMid, voiceHigh;
-
-    // Bandpass filters para analizar la energia del beat en cada banda
     juce::dsp::ProcessorDuplicator<Filter, Coefficients> scLow, scMid, scHigh;
 
-    // Buffers pre-allocados para no asignar memoria en processBlock
     juce::AudioBuffer<float> scLowBuf, scMidBuf, scHighBuf;
 
     double currentSampleRate = 44100.0;
     int lastGenre = -1;
+    bool lastTestMode = false;
 
     struct GenreBands
     {

@@ -20,6 +20,7 @@ namespace JMBColors
     const juce::Colour meterHigh   { 0xFFF44336 };
     const juce::Colour scOk        { 0xFF4CAF50 };
     const juce::Colour scOff       { 0xFF3A2A2A };
+    const juce::Colour testOrange  { 0xFFFF6B35 };
 }
 
 //==============================================================================
@@ -48,7 +49,6 @@ private:
 };
 
 //==============================================================================
-/** Barra horizontal de collision. */
 class CollisionMeter : public juce::Component, private juce::Timer
 {
 public:
@@ -65,7 +65,6 @@ private:
 };
 
 //==============================================================================
-/** Barra vertical pequeña para mostrar el nivel del sidechain. */
 class SidechainLevelMeter : public juce::Component, private juce::Timer
 {
 public:
@@ -83,7 +82,23 @@ private:
 };
 
 //==============================================================================
-/** Banner de ayuda cuando el SC no esta recibiendo señal. */
+/** Display numerico de la atenuacion actual en dB (debug). */
+class AttenDbDisplay : public juce::Component, private juce::Timer
+{
+public:
+    explicit AttenDbDisplay (JMBVoxFitAudioProcessor& p);
+    ~AttenDbDisplay() override;
+
+    void paint (juce::Graphics&) override;
+
+private:
+    void timerCallback() override;
+
+    JMBVoxFitAudioProcessor& processor;
+    float displayedDb = 0.0f;
+};
+
+//==============================================================================
 class SidechainWarning : public juce::Component, private juce::Timer
 {
 public:
@@ -121,40 +136,34 @@ private:
     JMBVoxFitAudioProcessor& processor;
     JMBLookAndFeel lookAndFeel;
 
-    // Header
     juce::Label titleLabel;
     juce::Label subtitleLabel;
     juce::Label versionLabel;
 
-    // Genero
     juce::Label genreTitleLabel;
     GenrePillButton urbanoBtn, popBtn, hipHopBtn, offBtn;
 
-    // Knob macro
     juce::Slider fitKnob;
     juce::Label fitLabel;
     juce::Label fitValueLabel;
 
-    // Medidor de colision
     juce::Label collisionLabel;
     CollisionMeter collisionMeter;
+    AttenDbDisplay attenDisplay;
 
-    // Nivel sidechain
     juce::Label scLevelLabel;
     SidechainLevelMeter scLevelMeter;
 
-    // Sidechain warning
     SidechainWarning sidechainWarning;
 
-    // Bypass
     juce::TextButton bypassBtn { "BYPASS" };
+    juce::TextButton testBtn   { "TEST" };
 
-    // Footer
     juce::Label footerLabel;
 
-    // APVTS attachments
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> fitAttach;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> bypassAttach;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> testAttach;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (JMBVoxFitAudioProcessorEditor)
 };

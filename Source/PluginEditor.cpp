@@ -182,13 +182,11 @@ void SidechainLevelMeter::paint (juce::Graphics& g)
     const auto bounds = getLocalBounds().toFloat();
     const float radius = 4.0f;
 
-    // Fondo
     g.setColour (busOk ? JMBColors::bgSurface : JMBColors::scOff);
     g.fillRoundedRectangle (bounds, radius);
     g.setColour (busOk ? JMBColors::border : JMBColors::meterHigh.withAlpha (0.4f));
     g.drawRoundedRectangle (bounds, radius, 1.0f);
 
-    // Barra vertical (abajo hacia arriba)
     if (busOk && displayedValue > 0.001f)
     {
         const float fillHeight = bounds.getHeight() * juce::jlimit (0.0f, 1.0f, displayedValue);
@@ -206,6 +204,36 @@ void SidechainLevelMeter::paint (juce::Graphics& g)
 }
 
 //==============================================================================
+// AttenDbDisplay
+//==============================================================================
+AttenDbDisplay::AttenDbDisplay (JMBVoxFitAudioProcessor& p) : processor (p)
+{
+    startTimerHz (15);
+}
+
+AttenDbDisplay::~AttenDbDisplay() { stopTimer(); }
+
+void AttenDbDisplay::timerCallback()
+{
+    const float raw = processor.currentAttenDb.load();
+    displayedDb = displayedDb + (raw - displayedDb) * 0.3f;
+    repaint();
+}
+
+void AttenDbDisplay::paint (juce::Graphics& g)
+{
+    const auto bounds = getLocalBounds().toFloat();
+
+    g.setColour (JMBColors::textMuted);
+    g.setFont (juce::Font (juce::FontOptions (10.0f).withStyle ("Bold")));
+    g.drawText ("ATTN", bounds.removeFromTop (12), juce::Justification::centred, false);
+
+    g.setColour (displayedDb < -0.1f ? JMBColors::gold : JMBColors::textMuted);
+    g.setFont (juce::Font (juce::FontOptions (16.0f).withStyle ("Bold")));
+    g.drawText (juce::String (displayedDb, 1) + " dB", bounds, juce::Justification::centred, false);
+}
+
+//==============================================================================
 // SidechainWarning
 //==============================================================================
 SidechainWarning::SidechainWarning (JMBVoxFitAudioProcessor& p) : processor (p)
@@ -217,8 +245,9 @@ SidechainWarning::~SidechainWarning() { stopTimer(); }
 
 void SidechainWarning::timerCallback()
 {
-    // Mostrar warning si no esta llegando señal al sidechain
-    const bool nowVisible = processor.sidechainLevel.load() < 0.005f
+    const bool testOn = processor.apvts.getRawParameterValue ("testMode")->load() > 0.5f;
+    const bool nowVisible = ! testOn
+                         && processor.sidechainLevel.load() < 0.005f
                          && processor.collisionAmount.load() < 0.001f;
     if (nowVisible != visible)
     {
@@ -255,11 +284,12 @@ JMBVoxFitAudioProcessorEditor::JMBVoxFitAudioProcessorEditor (JMBVoxFitAudioProc
       hipHopBtn ("HIP-HOP"),
       offBtn ("OFF"),
       collisionMeter (p),
+      attenDisplay (p),
       scLevelMeter (p),
       sidechainWarning (p)
 {
     setLookAndFeel (&lookAndFeel);
-    setSize (580, 480);
+    setSize (580, 500);
 
     titleLabel.setText ("JMB VoxFit", juce::dontSendNotification);
     titleLabel.setFont (juce::Font (juce::FontOptions (28.0f).withStyle ("Bold")));
@@ -271,7 +301,7 @@ JMBVoxFitAudioProcessorEditor::JMBVoxFitAudioProcessorEditor (JMBVoxFitAudioProc
     subtitleLabel.setColour (juce::Label::textColourId, JMBColors::textMuted);
     addAndMakeVisible (subtitleLabel);
 
-    versionLabel.setText ("v0.2.0", juce::dontSendNotification);
+    versionLabel.setText ("v0.3.0", juce::dontSendNotification);
     versionLabel.setFont (juce::Font (juce::FontOptions (11.0f).withStyle ("Bold")));
     versionLabel.setColour (juce::Label::textColourId, JMBColors::textMuted);
     versionLabel.setJustificationType (juce::Justification::centredRight);
@@ -329,6 +359,7 @@ JMBVoxFitAudioProcessorEditor::JMBVoxFitAudioProcessorEditor (JMBVoxFitAudioProc
     collisionLabel.setColour (juce::Label::textColourId, JMBColors::textMuted);
     addAndMakeVisible (collisionLabel);
     addAndMakeVisible (collisionMeter);
+    addAndMakeVisible (attenDisplay);
 
     scLevelLabel.setText ("SC", juce::dontSendNotification);
     scLevelLabel.setFont (juce::Font (juce::FontOptions (10.0f).withStyle ("Bold")));
@@ -344,8 +375,14 @@ JMBVoxFitAudioProcessorEditor::JMBVoxFitAudioProcessorEditor (JMBVoxFitAudioProc
     bypassAttach = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
         processor.apvts, "bypass", bypassBtn);
 
-    footerLabel.setText (u8 ("juanmaonthebeats.com.ar  ·  JMB Audio Labs"), juce::dontSendNotification);
-    footerLabel.setFont (juce::Font (juce::FontOptions (11.0f)));
+    testBtn.setClickingTogglesState (true);
+    testBtn.setColour (juce::TextButton::buttonOnColourId, JMBColors::testOrange);
+    addAndMakeVisible (testBtn);
+    testAttach = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
+        processor.apvts, "testMode", testBtn);
+
+    footerLabel.setText (u8 ("TEST aplica -20dB fijos (debug) · juanmaonthebeats.com.ar"), juce::dontSendNotification);
+    footerLabel.setFont (juce::Font (juce::FontOptions (10.0f)));
     footerLabel.setColour (juce::Label::textColourId, JMBColors::textMuted);
     footerLabel.setJustificationType (juce::Justification::centredRight);
     addAndMakeVisible (footerLabel);
@@ -446,9 +483,8 @@ void JMBVoxFitAudioProcessorEditor::resized()
     bounds.removeFromTop (6);
 
     // Zona del knob + SC meter a la derecha
-    auto knobArea = bounds.removeFromTop (170);
+    auto knobArea = bounds.removeFromTop (180);
 
-    // SC meter + label (a la derecha)
     auto scArea = knobArea.removeFromRight (50);
     scLevelLabel.setBounds (scArea.removeFromTop (14));
     scArea.removeFromTop (4);
@@ -457,20 +493,26 @@ void JMBVoxFitAudioProcessorEditor::resized()
 
     const int knobSize = 150;
     auto knobBounds = juce::Rectangle<int> (0, 0, knobSize, knobSize)
-                        .withCentre ({ knobArea.getCentreX(), knobArea.getCentreY() - 10 });
+                        .withCentre ({ knobArea.getCentreX(), knobArea.getCentreY() - 15 });
     fitKnob.setBounds (knobBounds);
     fitValueLabel.setBounds (knobBounds.reduced (28).withTrimmedBottom (knobSize / 4));
     fitLabel.setBounds (knobBounds.getX(), knobBounds.getBottom() + 4, knobBounds.getWidth(), 18);
 
-    bounds.removeFromTop (12);
+    // AttenDbDisplay a la izquierda del knob (dentro del knobArea)
+    auto attnArea = juce::Rectangle<int> (knobArea.getX() + 10, knobBounds.getCentreY() - 20, 70, 40);
+    attenDisplay.setBounds (attnArea);
+
+    bounds.removeFromTop (8);
 
     // Collision meter (horizontal abajo)
     collisionLabel.setBounds (bounds.removeFromTop (16));
     bounds.removeFromTop (4);
     collisionMeter.setBounds (bounds.removeFromTop (16));
 
-    // Footer
+    // Footer con BYPASS + TEST + info
     auto footer = getLocalBounds().removeFromBottom (36).reduced (20, 8);
-    bypassBtn.setBounds (footer.removeFromLeft (100));
+    bypassBtn.setBounds (footer.removeFromLeft (85));
+    footer.removeFromLeft (6);
+    testBtn.setBounds (footer.removeFromLeft (70));
     footerLabel.setBounds (footer);
 }
