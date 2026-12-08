@@ -6,7 +6,7 @@ JMBVoxFitAudioProcessor::JMBVoxFitAudioProcessor()
     : AudioProcessor (BusesProperties()
                           .withInput  ("Input",     juce::AudioChannelSet::stereo(), true)
                           .withOutput ("Output",    juce::AudioChannelSet::stereo(), true)
-                          .withInput  ("Sidechain", juce::AudioChannelSet::stereo(), false)),
+                          .withInput  ("Sidechain", juce::AudioChannelSet::stereo(), true)), // v0.2: enabled por default
       apvts (*this, nullptr, "PARAMS", createParameterLayout())
 {
 }
@@ -45,18 +45,18 @@ juce::AudioProcessorValueTreeState::ParameterLayout JMBVoxFitAudioProcessor::cre
 //==============================================================================
 JMBVoxFitAudioProcessor::GenreBands JMBVoxFitAudioProcessor::getGenreBands (int genreIdx) const noexcept
 {
-    // Frecuencias cuidadosamente elegidas segun el tipo de beat del genero
+    // v0.2: Q mas alto (1.5) para que las bandas sean mas estrechas y precisas
     switch (genreIdx)
     {
-        case 0: // Urbano (Trap, Reggaeton, RKT): 808 en lows, snares/synths en mids, hi-hats en highs
-            return { 180.0f, 1.0f, 650.0f, 1.0f, 4500.0f, 1.2f };
-        case 1: // Pop/Rock: bass en lows, guitars/keys en mids, cymbals en highs
-            return { 150.0f, 1.0f, 550.0f, 1.0f, 4000.0f, 1.2f };
-        case 2: // Hip-Hop clasico: sub+kick en lows, samples en mids
-            return { 160.0f, 1.0f, 800.0f, 1.0f, 5000.0f, 1.2f };
-        case 3: // Off (bypass logico)
+        case 0: // Urbano (Trap, Reggaeton, RKT)
+            return { 180.0f, 1.5f, 650.0f, 1.5f, 4500.0f, 1.8f };
+        case 1: // Pop/Rock
+            return { 150.0f, 1.5f, 550.0f, 1.5f, 4000.0f, 1.8f };
+        case 2: // Hip-Hop clasico
+            return { 160.0f, 1.5f, 800.0f, 1.5f, 5000.0f, 1.8f };
+        case 3: // Off
         default:
-            return { 180.0f, 1.0f, 650.0f, 1.0f, 4500.0f, 1.2f };
+            return { 180.0f, 1.5f, 650.0f, 1.5f, 4500.0f, 1.8f };
     }
 }
 
@@ -66,12 +66,12 @@ bool JMBVoxFitAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts
     const auto& mainIn  = layouts.getMainInputChannelSet();
     const auto& mainOut = layouts.getMainOutputChannelSet();
 
-    // Main debe ser mono o stereo, y coincidir in/out
+    // Main debe coincidir in/out y ser mono o stereo
     if (mainIn != mainOut) return false;
     if (mainIn != juce::AudioChannelSet::mono() && mainIn != juce::AudioChannelSet::stereo())
         return false;
 
-    // Sidechain puede estar desconectado, mono o stereo
+    // Sidechain (bus 1) puede ser disabled, mono o stereo
     if (layouts.inputBuses.size() > 1)
     {
         const auto& scBus = layouts.inputBuses.getReference (1);
@@ -106,8 +106,9 @@ void JMBVoxFitAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBl
     scMidBuf.setSize  (2, samplesPerBlock, false, true, true);
     scHighBuf.setSize (2, samplesPerBlock, false, true, true);
 
-    lastGenre = -1; // forzar recalculo de coeficientes
+    lastGenre = -1;
     collisionAmount.store (0.0f);
+    sidechainLevel.store (0.0f);
 }
 
 void JMBVoxFitAudioProcessor::releaseResources() {}
@@ -120,26 +121,26 @@ void JMBVoxFitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     const auto totalNumInputChannels  = getTotalNumInputChannels();
     const auto totalNumOutputChannels = getTotalNumOutputChannels();
 
-    // Limpiar canales de salida que no se usan (requerido por Pluginval y DAWs)
+    // Limpiar canales de salida que no se usan
     for (auto i = totalNumInputChannels; i < totalNumOutputChannels; ++i)
         buffer.clear (i, 0, buffer.getNumSamples());
 
     const bool bypassed  = apvts.getRawParameterValue ("bypass")->load() > 0.5f;
     const int  genreIdx  = static_cast<int> (apvts.getRawParameterValue ("genre")->load());
-    const float fitAmt   = apvts.getRawParameterValue ("fitAmount")->load() * 0.01f; // 0..1
+    const float fitAmt   = apvts.getRawParameterValue ("fitAmount")->load() * 0.01f;
 
     auto mainBus = getBusBuffer (buffer, true, 0);
     const int numSamples = mainBus.getNumSamples();
 
     // Verificar sidechain
     const auto* scBusObj = getBus (true, 1);
-    const bool scEnabled = scBusObj != nullptr && scBusObj->isEnabled();
-    sidechainConnected.store (scEnabled);
+    const bool scBusEnabled = scBusObj != nullptr && scBusObj->isEnabled();
+    sidechainBusOk.store (scBusEnabled);
 
-    // Si bypassed, genero Off o sin sidechain -> pasar audio tal cual
-    if (bypassed || genreIdx == 3 || ! scEnabled)
+    if (bypassed || genreIdx == 3 || ! scBusEnabled)
     {
         collisionAmount.store (0.0f);
+        sidechainLevel.store (0.0f);
         return;
     }
 
@@ -149,12 +150,21 @@ void JMBVoxFitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     if (scChannels == 0)
     {
         collisionAmount.store (0.0f);
+        sidechainLevel.store (0.0f);
         return;
     }
 
+    // Medir el nivel global del sidechain (para feedback visual)
+    float scRmsTotal = 0.0f;
+    for (int ch = 0; ch < scChannels; ++ch)
+        scRmsTotal += scBus.getRMSLevel (ch, 0, numSamples);
+    scRmsTotal /= juce::jmax (1, scChannels);
+    // Mapear RMS a 0-1 para el meter (0.0 -> 0.0, 0.3 -> 1.0)
+    sidechainLevel.store (juce::jlimit (0.0f, 1.0f, scRmsTotal / 0.3f));
+
     const auto bands = getGenreBands (genreIdx);
 
-    // Actualizar coeficientes de bandpass del sidechain si cambio el genero
+    // Actualizar bandpass del SC si cambio el genero
     if (genreIdx != lastGenre)
     {
         *scLow.state  = *Coefficients::makeBandPass (currentSampleRate, bands.lowFreq,  bands.lowQ);
@@ -164,19 +174,17 @@ void JMBVoxFitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     }
 
     // Copiar sidechain a buffers temporales y filtrar por banda
-    const int scBufferChannels = juce::jmin (2, scChannels);
-
-    for (int ch = 0; ch < scBufferChannels; ++ch)
+    for (int ch = 0; ch < scChannels; ++ch)
     {
         scLowBuf.copyFrom  (ch, 0, scBus, ch, 0, numSamples);
         scMidBuf.copyFrom  (ch, 0, scBus, ch, 0, numSamples);
         scHighBuf.copyFrom (ch, 0, scBus, ch, 0, numSamples);
     }
 
-    auto makeBlock = [scBufferChannels, numSamples] (juce::AudioBuffer<float>& buf)
+    auto makeBlock = [scChannels, numSamples] (juce::AudioBuffer<float>& buf)
     {
         return juce::dsp::AudioBlock<float> (buf.getArrayOfWritePointers(),
-                                             static_cast<size_t> (scBufferChannels),
+                                             static_cast<size_t> (scChannels),
                                              static_cast<size_t> (numSamples));
     };
 
@@ -192,26 +200,24 @@ void JMBVoxFitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     scMid.process  (scMidCtx);
     scHigh.process (scHighCtx);
 
-    // Calcular RMS por banda (promedio de canales)
-    auto avgRms = [scBufferChannels, numSamples] (juce::AudioBuffer<float>& buf)
+    auto avgRms = [scChannels, numSamples] (juce::AudioBuffer<float>& buf)
     {
         float sum = 0.0f;
-        for (int ch = 0; ch < scBufferChannels; ++ch)
+        for (int ch = 0; ch < scChannels; ++ch)
             sum += buf.getRMSLevel (ch, 0, numSamples);
-        return sum / juce::jmax (1, scBufferChannels);
+        return sum / juce::jmax (1, scChannels);
     };
 
     const float lowRms  = avgRms (scLowBuf);
     const float midRms  = avgRms (scMidBuf);
     const float highRms = avgRms (scHighBuf);
 
-    // Mapear RMS -> atenuacion en dB
-    // Cuando el beat tiene energia fuerte en una banda, bajamos esa banda en la voz
-    // RMS 0.0 -> 0 dB (nada), RMS >= 0.30 -> maximo -6 dB (con fit al 100%)
+    // v0.2: DSP MUCHO mas sensible y agresivo
+    // RMS 0.0 -> 0 dB, RMS >= 0.08 -> -12 dB (con fit al 100%)
     auto rmsToAttenDb = [fitAmt] (float rms)
     {
-        const float normalized = juce::jlimit (0.0f, 1.0f, rms / 0.30f);
-        return -normalized * 6.0f * fitAmt;
+        const float normalized = juce::jlimit (0.0f, 1.0f, rms / 0.08f);
+        return -normalized * 12.0f * fitAmt; // dB
     };
 
     const float lowDb  = rmsToAttenDb (lowRms);
@@ -222,12 +228,10 @@ void JMBVoxFitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     const float midGain  = juce::Decibels::decibelsToGain (midDb);
     const float highGain = juce::Decibels::decibelsToGain (highDb);
 
-    // Actualizar peaking filters de la voz con las nuevas atenuaciones
     *voiceLow.state  = *Coefficients::makePeakFilter (currentSampleRate, bands.lowFreq,  bands.lowQ,  lowGain);
     *voiceMid.state  = *Coefficients::makePeakFilter (currentSampleRate, bands.midFreq,  bands.midQ,  midGain);
     *voiceHigh.state = *Coefficients::makePeakFilter (currentSampleRate, bands.highFreq, bands.highQ, highGain);
 
-    // Procesar la voz con los 3 peaking filters
     juce::dsp::AudioBlock<float> mainBlock (mainBus);
     juce::dsp::ProcessContextReplacing<float> mainCtx (mainBlock);
 
@@ -235,9 +239,9 @@ void JMBVoxFitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     voiceMid.process  (mainCtx);
     voiceHigh.process (mainCtx);
 
-    // Actualizar medidor de colision para la UI (0.0 .. 1.0)
-    const float totalAtten = (std::abs (lowDb) + std::abs (midDb) + std::abs (highDb));
-    collisionAmount.store (juce::jlimit (0.0f, 1.0f, totalAtten / 18.0f));
+    // Medidor de colision: suma total de atenuacion normalizada
+    const float totalAtten = std::abs (lowDb) + std::abs (midDb) + std::abs (highDb);
+    collisionAmount.store (juce::jlimit (0.0f, 1.0f, totalAtten / 36.0f));
 }
 
 //==============================================================================
@@ -262,7 +266,6 @@ void JMBVoxFitAudioProcessor::setStateInformation (const void* data, int sizeInB
 }
 
 //==============================================================================
-// Entry point obligatorio: el host llama esto para instanciar el plugin
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
     return new JMBVoxFitAudioProcessor();
